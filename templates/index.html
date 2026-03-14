@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PPT Asset Tool Web</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="ambient"></div>
+  <main class="page">
+    <section class="hero reveal">
+      <p class="kicker">PPT ASSET TOOL v{{ app_version }}</p>
+      <h1>Add or Remove PPTX Image Assets in Browser</h1>
+      <p class="subtitle">
+        This web version reuses the same processing engine as the desktop app.
+        Upload files, set parameters, and download the generated PPTX directly.
+      </p>
+    </section>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <section class="alerts reveal">
+      {% for category, message in messages %}
+      <div class="alert {{ category }}">{{ message }}</div>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% endwith %}
+
+    <section class="panel reveal">
+      <form method="post" action="{{ url_for('process') }}" enctype="multipart/form-data">
+        <div class="grid">
+          <label class="field field-wide">
+            <span>Input PPTX</span>
+            <input type="file" name="input_pptx" accept=".pptx" required>
+          </label>
+
+          <label class="field field-wide add-only" id="asset-image-field">
+            <span>Image File (add only)</span>
+            <input type="file" name="asset_image" id="asset_image" accept=".png,.jpg,.jpeg,.bmp,.webp">
+          </label>
+
+          <label class="field">
+            <span>Action</span>
+            <select name="action" id="action">
+              {% for item in action_choices %}
+              <option value="{{ item }}" {% if values.action == item %}selected{% endif %}>{{ item }}</option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label class="field add-only">
+            <span>Mode (add only)</span>
+            <select name="mode" id="mode">
+              {% for item in mode_choices %}
+              <option value="{{ item }}" {% if values.mode == item %}selected{% endif %}>{{ item }}</option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Position</span>
+            <select name="position" id="position">
+              {% for item in position_choices %}
+              <option value="{{ item }}" {% if values.position == item %}selected{% endif %}>{{ item }}</option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Unit</span>
+            <select name="unit">
+              {% for item in unit_choices %}
+              <option value="{{ item }}" {% if values.unit == item %}selected{% endif %}>{{ item }}</option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label class="field custom-only">
+            <span>Custom X</span>
+            <input type="number" step="any" name="x" id="x" value="{{ values.x }}">
+          </label>
+
+          <label class="field custom-only">
+            <span>Custom Y</span>
+            <input type="number" step="any" name="y" id="y" value="{{ values.y }}">
+          </label>
+
+          <label class="field">
+            <span>Margin</span>
+            <input type="number" step="any" name="margin" value="{{ values.margin }}">
+          </label>
+
+          <label class="field add-only">
+            <span>Width (optional)</span>
+            <input type="number" step="any" name="width" value="{{ values.width }}">
+          </label>
+
+          <label class="field add-only">
+            <span>Height (optional)</span>
+            <input type="number" step="any" name="height" value="{{ values.height }}">
+          </label>
+
+          <label class="field add-only">
+            <span>Watermark Scale</span>
+            <input type="number" step="any" name="scale" value="{{ values.scale }}">
+          </label>
+
+          <label class="field add-only">
+            <span>Logo Scale</span>
+            <input type="number" step="any" name="logo_scale" value="{{ values.logo_scale }}">
+          </label>
+
+          <label class="field add-only">
+            <span>Opacity (optional)</span>
+            <input type="number" step="any" min="0" max="1" name="opacity" value="{{ values.opacity }}">
+          </label>
+
+          <label class="field add-only">
+            <span>Background Threshold</span>
+            <input type="number" step="1" min="0" name="bg_threshold" value="{{ values.bg_threshold }}">
+          </label>
+
+          <label class="field remove-only">
+            <span>Remove Tolerance</span>
+            <input type="number" step="any" min="0" name="remove_tolerance" value="{{ values.remove_tolerance }}">
+          </label>
+
+          <label class="field field-wide add-only checkbox">
+            <input type="checkbox" name="remove_background" {% if values.remove_background %}checked{% endif %}>
+            <span>Remove connected outer background before adding image</span>
+          </label>
+        </div>
+
+        <button type="submit" class="submit-btn">Generate PPTX</button>
+      </form>
+    </section>
+
+    <section class="notes reveal">
+      <h2>Notes</h2>
+      <ul>
+        <li>Only .pptx input is supported.</li>
+        <li>The output file is generated and downloaded immediately after processing.</li>
+        <li>Desktop position picker is not in this first web version; use custom X/Y manually when needed.</li>
+        <li>Desktop preview preload count is {{ preview_slide_count }} slides.</li>
+      </ul>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

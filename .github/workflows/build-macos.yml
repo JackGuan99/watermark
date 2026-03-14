@@ -1,0 +1,47 @@
+﻿name: Build macOS App
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "watermark_ppt.py"
+      - "ppt_watermark_gui.py"
+      - "requirements.txt"
+      - "requirements-build.txt"
+      - "build_mac.sh"
+      - ".github/workflows/build-macos.yml"
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt
+
+      - name: Build app and dmg
+        run: |
+          chmod +x build_mac.sh
+          USE_CONDA=0 bash ./build_mac.sh "" "PPTWatermarkApp_v2.1_mac"
+
+      - name: Upload app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: PPTWatermarkApp_v2.1_mac-app
+          path: dist/PPTWatermarkApp_v2.1_mac.app
+
+      - name: Upload dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: PPTWatermarkApp_v2.1_mac-dmg
+          path: dist/PPTWatermarkApp_v2.1_mac.dmg
+          if-no-files-found: warn
