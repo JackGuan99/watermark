@@ -127,6 +127,122 @@ h1 {
   grid-column: 1 / -1;
 }
 
+.secondary-btn {
+  border: 1px solid #9db7df;
+  border-radius: 999px;
+  padding: 0.56rem 0.9rem;
+  background: #f7fbff;
+  color: var(--accent);
+  font-weight: 700;
+  cursor: pointer;
+  width: fit-content;
+}
+
+.secondary-btn:hover {
+  background: #ecf4ff;
+}
+
+.secondary-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.helper {
+  margin: 0;
+  color: #5d6f8d;
+  font-size: 0.84rem;
+}
+
+.preview-shell {
+  border: 1px solid #c9daf6;
+  border-radius: 12px;
+  background: #fbfdff;
+  padding: 0.75rem;
+  display: grid;
+  grid-template-columns: 225px 1fr;
+  gap: 0.75rem;
+}
+
+.preview-sidebar {
+  border: 1px solid #d4e2fa;
+  border-radius: 10px;
+  background: #fff;
+  padding: 0.6rem;
+  min-height: 220px;
+}
+
+.preview-sidebar h3 {
+  margin: 0 0 0.5rem 0;
+  font-size: 0.92rem;
+  color: #254873;
+}
+
+.preview-thumbs {
+  display: grid;
+  gap: 0.45rem;
+  max-height: 470px;
+  overflow: auto;
+  padding-right: 0.2rem;
+}
+
+.thumb-item {
+  border: 1px solid #c6d7f2;
+  border-radius: 9px;
+  background: #ffffff;
+  padding: 0.4rem;
+  display: grid;
+  gap: 0.25rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thumb-item.active {
+  border-color: #d90429;
+  box-shadow: 0 0 0 2px #ffd2db;
+}
+
+.thumb-label {
+  font-size: 0.8rem;
+  color: #3e5f8c;
+  font-weight: 700;
+}
+
+.thumb-canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  border: 1px solid #d4dce8;
+}
+
+.preview-main {
+  border: 1px solid #d4e2fa;
+  border-radius: 10px;
+  background: #fff;
+  padding: 0.6rem;
+  min-width: 0;
+}
+
+.preview-status {
+  margin: 0 0 0.5rem 0;
+  font-size: 0.87rem;
+  color: #2d588c;
+}
+
+.preview-status.error {
+  color: var(--danger-ink);
+}
+
+#preview-canvas {
+  width: 100%;
+  height: auto;
+  border: 1px solid #2f2f2f;
+  border-radius: 8px;
+  background: #fff;
+  cursor: crosshair;
+  display: block;
+}
+
 .checkbox {
   flex-direction: row;
   align-items: center;
@@ -208,5 +324,14 @@ h1 {
 
   .grid {
     grid-template-columns: 1fr;
+  }
+
+  .preview-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .preview-thumbs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 260px;
   }
 }

@@ -33,8 +33,27 @@
         <div class="grid">
           <label class="field field-wide">
             <span>Input PPTX</span>
-            <input type="file" name="input_pptx" accept=".pptx" required>
+            <input type="file" name="input_pptx" id="input_pptx" accept=".pptx" required>
           </label>
+
+          <div class="field field-wide">
+            <button type="button" id="load-preview-btn" class="secondary-btn">Load PPT Preview</button>
+            <p class="helper">
+              Load up to {{ preview_slide_count }} slide wireframes, then click the large preview to set custom X/Y.
+            </p>
+          </div>
+
+          <section class="preview-shell field-wide" id="preview-shell" hidden>
+            <aside class="preview-sidebar">
+              <h3>Slides</h3>
+              <div id="preview-thumbs" class="preview-thumbs"></div>
+            </aside>
+            <div class="preview-main">
+              <p id="preview-status" class="preview-status">Preview not loaded.</p>
+              <canvas id="preview-canvas" width="760" height="427" aria-label="Slide preview"></canvas>
+            </div>
+          </section>
+          <input type="hidden" name="reference_slide" id="reference_slide" value="{{ values.reference_slide }}">
 
           <label class="field field-wide add-only" id="asset-image-field">
             <span>Image File (add only)</span>
@@ -70,7 +89,7 @@
 
           <label class="field">
             <span>Unit</span>
-            <select name="unit">
+            <select name="unit" id="unit">
               {% for item in unit_choices %}
               <option value="{{ item }}" {% if values.unit == item %}selected{% endif %}>{{ item }}</option>
               {% endfor %}
@@ -142,7 +161,7 @@
       <ul>
         <li>Only .pptx input is supported.</li>
         <li>The output file is generated and downloaded immediately after processing.</li>
-        <li>Desktop position picker is not in this first web version; use custom X/Y manually when needed.</li>
+        <li>Preview uses shape wireframes (not full slide rendering) to help position selection.</li>
         <li>Desktop preview preload count is {{ preview_slide_count }} slides.</li>
       </ul>
     </section>

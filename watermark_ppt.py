@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import tempfile
 from collections import deque
@@ -43,6 +44,10 @@ DEFAULT_LOGO_OPACITY = 1.0
 DEFAULT_BG_THRESHOLD = 35
 DEFAULT_REMOVE_TOLERANCE = 0.3
 DEFAULT_PREVIEW_SLIDES = 6
+# Safety guard for remove action: avoid deleting page background pictures
+# when a slide does not actually contain the watermark/logo target.
+MAX_BACKGROUND_AREA_RATIO = 0.45
+BACKGROUND_EDGE_MARGIN_RATIO = 0.04
 
 EMU_PER_CM = int(Cm(1))
 EMU_PER_IN = int(Inches(1))
@@ -66,6 +71,7 @@ class WatermarkOptions:
     remove_background: bool = False
     bg_threshold: int = DEFAULT_BG_THRESHOLD
     remove_tolerance: float = DEFAULT_REMOVE_TOLERANCE
+    reference_slide: Optional[int] = None
 
 
 def parse_args() -> argparse.Namespace:
@@ -159,6 +165,15 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=DEFAULT_REMOVE_TOLERANCE,
         help="For remove action: positional tolerance in --unit (default 0.3)",
+    )
+    parser.add_argument(
+        "--reference-slide",
+        type=int,
+        default=None,
+        help=(
+            "For remove+custom: 1-based slide number used to identify reference image. "
+            "If set, other slides remove only the same image."
+        ),
     )
     return parser.parse_args()
 
@@ -274,6 +289,8 @@ def validate_options(options: WatermarkOptions) -> None:
         raise ValueError("margin must be >= 0")
     if options.remove_tolerance < 0:
         raise ValueError("remove_tolerance must be >= 0")
+    if options.reference_slide is not None and options.reference_slide <= 0:
+        raise ValueError("reference_slide must be >= 1")
 
 
 def _sample_border_avg_rgb(img: Image.Image, sample_count: int = 24) -> Tuple[int, int, int]:
@@ -545,6 +562,93 @@ def _shape_center(shape) -> Tuple[int, int]:
     return shape.left + shape.width // 2, shape.top + shape.height // 2
 
 
+def _shape_area(shape) -> int:
+    return max(int(shape.width), 1) * max(int(shape.height), 1)
+
+
+def _shape_image_signature(shape) -> Optional[str]:
+    try:
+        blob = shape.image.blob
+    except Exception:
+        return None
+    if not blob:
+        return None
+    return hashlib.sha1(blob).hexdigest()
+
+
+def _is_probable_background_picture(shape, slide_w: int, slide_h: int) -> bool:
+    """Heuristic: large near-full-slide images are likely slide backgrounds."""
+    slide_area = max(int(slide_w), 1) * max(int(slide_h), 1)
+    area_ratio = _shape_area(shape) / max(slide_area, 1)
+    if area_ratio >= MAX_BACKGROUND_AREA_RATIO:
+        return True
+
+    margin_x = int(slide_w * BACKGROUND_EDGE_MARGIN_RATIO)
+    margin_y = int(slide_h * BACKGROUND_EDGE_MARGIN_RATIO)
+
+    left = int(shape.left)
+    top = int(shape.top)
+    right = int(shape.left + shape.width)
+    bottom = int(shape.top + shape.height)
+
+    return (
+        left <= margin_x
+        and top <= margin_y
+        and right >= (slide_w - margin_x)
+        and bottom >= (slide_h - margin_y)
+    )
+
+
+def _pick_best_unmarked_candidate(candidates, ref_x: int, ref_y: int):
+    """Prefer candidates near the selected point and with smaller area."""
+    best_shape = None
+    best_key = None
+    for order, shape in enumerate(candidates):
+        center_x, center_y = _shape_center(shape)
+        distance = abs(center_x - ref_x) + abs(center_y - ref_y)
+        key = (distance, _shape_area(shape), order)
+        if best_key is None or key < best_key:
+            best_shape = shape
+            best_key = key
+    return best_shape
+
+
+def _find_picture_by_signature(
+    slide,
+    signatures: set[str],
+    ref_x: int,
+    ref_y: int,
+    slide_w: int,
+    slide_h: int,
+):
+    if not signatures:
+        return None
+
+    pictures = [shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE]
+    if not pictures:
+        return None
+
+    topmost_first = list(reversed(pictures))
+
+    marked_candidates = []
+    normal_candidates = []
+    for shape in topmost_first:
+        signature = _shape_image_signature(shape)
+        if signature not in signatures:
+            continue
+        if _is_marked_asset(shape):
+            marked_candidates.append(shape)
+            continue
+        if _is_probable_background_picture(shape, slide_w, slide_h):
+            continue
+        normal_candidates.append(shape)
+
+    best_marked = _pick_best_unmarked_candidate(marked_candidates, ref_x, ref_y)
+    if best_marked is not None:
+        return best_marked
+    return _pick_best_unmarked_candidate(normal_candidates, ref_x, ref_y)
+
+
 def _shape_in_zone(shape, position: str, slide_w: int, slide_h: int) -> bool:
     center_x, center_y = _shape_center(shape)
 
@@ -601,19 +705,39 @@ def _find_picture_to_remove(
         if _is_marked_asset(shape) and _shape_contains_point(shape, ref_x, ref_y, tolerance):
             return shape
 
-    # Stage 2: any picture containing the selected point.
+    # Stage 2: unmarked pictures containing the selected point, excluding likely backgrounds.
+    containing_candidates = []
     for shape in topmost_first:
+        if _is_probable_background_picture(shape, slide_w, slide_h):
+            continue
         if _shape_contains_point(shape, ref_x, ref_y, tolerance):
-            return shape
+            containing_candidates.append(shape)
+    best_containing = _pick_best_unmarked_candidate(
+        containing_candidates,
+        ref_x,
+        ref_y,
+    )
+    if best_containing is not None:
+        return best_containing
 
     # Stage 3: for preset positions, fall back to region matching.
     if position != "custom":
         for shape in topmost_first:
             if _is_marked_asset(shape) and _shape_in_zone(shape, position, slide_w, slide_h):
                 return shape
+        zone_candidates = []
         for shape in topmost_first:
+            if _is_probable_background_picture(shape, slide_w, slide_h):
+                continue
             if _shape_in_zone(shape, position, slide_w, slide_h):
-                return shape
+                zone_candidates.append(shape)
+        best_zone = _pick_best_unmarked_candidate(
+            zone_candidates,
+            ref_x,
+            ref_y,
+        )
+        if best_zone is not None:
+            return best_zone
 
     # Stage 4: nearest top-left point if close enough (custom only).
     if position == "custom":
@@ -621,6 +745,8 @@ def _find_picture_to_remove(
         best_distance = None
         max_distance = tolerance * 6
         for shape in topmost_first:
+            if _is_probable_background_picture(shape, slide_w, slide_h):
+                continue
             distance = abs(shape.left - ref_x) + abs(shape.top - ref_y)
             if distance <= max_distance and (best_distance is None or distance < best_distance):
                 best_shape = shape
@@ -709,6 +835,52 @@ def remove_asset_from_ppt(
     custom_y = to_emu(options.y, options.unit) if options.y is not None else None
     tolerance_emu = to_emu(options.remove_tolerance, options.unit)
 
+    target_signatures: Optional[set[str]] = None
+    if options.position == "custom" and options.reference_slide is not None:
+        ref_slide_index = options.reference_slide - 1
+        if ref_slide_index < 0 or ref_slide_index >= len(prs.slides):
+            raise ValueError(
+                f"reference_slide {options.reference_slide} is out of range (1-{len(prs.slides)})."
+            )
+
+        ref_x, ref_y = calc_reference_point(
+            options.position,
+            prs.slide_width,
+            prs.slide_height,
+            margin_emu,
+            custom_x,
+            custom_y,
+        )
+        reference_slide = prs.slides[ref_slide_index]
+        reference_shape = _find_picture_to_remove(
+            reference_slide,
+            options.position,
+            ref_x,
+            ref_y,
+            tolerance_emu,
+            prs.slide_width,
+            prs.slide_height,
+        )
+        if reference_shape is None:
+            raise ValueError(
+                f"No picture found at selected position on reference slide {options.reference_slide}."
+            )
+        if (
+            not _is_marked_asset(reference_shape)
+            and _is_probable_background_picture(reference_shape, prs.slide_width, prs.slide_height)
+        ):
+            raise ValueError(
+                "Reference selection points to a probable background image. "
+                "Please select the watermark/logo area instead."
+            )
+
+        reference_signature = _shape_image_signature(reference_shape)
+        if reference_signature is None:
+            raise ValueError(
+                f"Failed to read image bytes from reference slide {options.reference_slide}."
+            )
+        target_signatures = {reference_signature}
+
     removed_shapes = 0
     affected_slides = 0
 
@@ -722,15 +894,25 @@ def remove_asset_from_ppt(
             custom_y,
         )
 
-        target_shape = _find_picture_to_remove(
-            slide,
-            options.position,
-            ref_x,
-            ref_y,
-            tolerance_emu,
-            prs.slide_width,
-            prs.slide_height,
-        )
+        if target_signatures is not None:
+            target_shape = _find_picture_by_signature(
+                slide,
+                target_signatures,
+                ref_x,
+                ref_y,
+                prs.slide_width,
+                prs.slide_height,
+            )
+        else:
+            target_shape = _find_picture_to_remove(
+                slide,
+                options.position,
+                ref_x,
+                ref_y,
+                tolerance_emu,
+                prs.slide_width,
+                prs.slide_height,
+            )
 
         if target_shape is None:
             continue
@@ -761,6 +943,7 @@ def options_from_args(args: argparse.Namespace) -> WatermarkOptions:
         remove_background=args.remove_background,
         bg_threshold=args.bg_threshold,
         remove_tolerance=args.remove_tolerance,
+        reference_slide=args.reference_slide,
     )
 
 

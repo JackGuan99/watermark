@@ -13,6 +13,7 @@ from typing import Mapping
 from flask import (
     Flask,
     flash,
+    jsonify,
     render_template,
     request,
     send_file,
@@ -32,6 +33,7 @@ from watermark_ppt import (
     UNIT_CHOICES,
     WatermarkOptions,
     add_watermark_to_ppt,
+    get_slide_preview_models,
     remove_asset_from_ppt,
     validate_options,
 )
@@ -63,6 +65,7 @@ def _default_form_values() -> dict[str, str]:
         "remove_background": "",
         "bg_threshold": str(DEFAULT_BG_THRESHOLD),
         "remove_tolerance": str(DEFAULT_REMOVE_TOLERANCE),
+        "reference_slide": "",
     }
 
 
@@ -120,6 +123,16 @@ def _parse_int_with_default(raw: str, field_name: str, default: int) -> int:
         raise ValueError(f"{field_name} must be an integer.") from exc
 
 
+def _parse_optional_int(raw: str, field_name: str) -> int | None:
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be an integer.") from exc
+
+
 def _build_options(form: Mapping[str, str]) -> WatermarkOptions:
     margin = _parse_optional_float(form.get("margin", ""), "Margin")
     scale = _parse_optional_float(form.get("scale", ""), "Watermark scale")
@@ -151,6 +164,10 @@ def _build_options(form: Mapping[str, str]) -> WatermarkOptions:
         remove_tolerance=(
             DEFAULT_REMOVE_TOLERANCE if remove_tolerance is None else remove_tolerance
         ),
+        reference_slide=_parse_optional_int(
+            form.get("reference_slide", ""),
+            "Reference slide",
+        ),
     )
     validate_options(options)
     return options
@@ -170,8 +187,11 @@ def index():
 
 @app.errorhandler(413)
 def payload_too_large(_error):
+    message = "Uploaded file is too large. Reduce file size or increase MAX_UPLOAD_MB."
+    if request.path == "/preview":
+        return jsonify({"error": message}), 413
     flash(
-        "Uploaded file is too large. Reduce file size or increase MAX_UPLOAD_MB.",
+        message,
         "error",
     )
     return _render_form(413, form_data=None)
@@ -241,6 +261,53 @@ def process():
         as_attachment=True,
         download_name=download_name,
         mimetype=MIME_PPTX,
+    )
+
+
+@app.post("/preview")
+def preview():
+    input_file = request.files.get("input_pptx")
+    if input_file is None or not input_file.filename:
+        return jsonify({"error": "Input PPTX file is required."}), 400
+    if not input_file.filename.lower().endswith(".pptx"):
+        return jsonify({"error": "Only .pptx files are supported for preview."}), 400
+
+    working_dir = Path(tempfile.mkdtemp(prefix="ppt_mask_preview_"))
+    input_path = working_dir / "input.pptx"
+    input_file.save(input_path)
+
+    try:
+        slide_w, slide_h, previews = get_slide_preview_models(
+            str(input_path),
+            max_slides=DEFAULT_PREVIEW_SLIDES,
+        )
+    except Exception as exc:  # broad exception for user feedback
+        return jsonify({"error": f"Preview generation failed: {exc}"}), 500
+    finally:
+        shutil.rmtree(working_dir, ignore_errors=True)
+
+    slides_payload: list[list[dict[str, int]]] = []
+    for slide_shapes in previews:
+        items = []
+        for left, top, width, height, shape_type in slide_shapes:
+            items.append(
+                {
+                    "left": int(left),
+                    "top": int(top),
+                    "width": int(width),
+                    "height": int(height),
+                    "shape_type": int(shape_type),
+                }
+            )
+        slides_payload.append(items)
+
+    return jsonify(
+        {
+            "slide_width": int(slide_w),
+            "slide_height": int(slide_h),
+            "slides": slides_payload,
+            "preview_slide_count": DEFAULT_PREVIEW_SLIDES,
+        }
     )
 
 
